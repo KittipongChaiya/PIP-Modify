@@ -1,0 +1,42 @@
+{
+  "manifest_version": 3,
+  "name": "Mini Picture-in-Picture",
+  "version": "1.0.0",
+  "description": "ย่อหน้าต่างวิดีโอลอยตัวขนาดเล็กพิเศษ (Mini PiP) ได้อิสระสูงสุดถึง 50x50px พร้อมแถบควบคุมระดับพรีเมียมและการปรับค่าความโปร่งแสง",
+  "permissions": [
+    "activeTab",
+    "scripting",
+    "storage"
+  ],
+  "action": {
+    "default_popup": "popup/popup.html",
+    "default_icon": {
+      "16": "icons/icon16.png",
+      "48": "icons/icon48.png",
+      "128": "icons/icon128.png"
+    }
+  },
+  "background": {
+    "service_worker": "background.js"
+  },
+  "commands": {
+    "toggle-mini-pip": {
+      "suggested_key": {
+        "default": "Ctrl+Shift+Y"
+      },
+      "description": "เปิด/ปิดหน้าต่างวิดีโอลอยตัวขนาดเล็กพิเศษ (Mini PiP)"
+    }
+  },
+  "icons": {
+    "16": "icons/icon16.png",
+    "48": "icons/icon48.png",
+    "128": "icons/icon128.png"
+  },
+  "content_scripts": [
+    {
+      "matches": ["<all_urls>"],
+      "js": ["scripts/content.js"],
+      "run_at": "document_end"
+    }
+  ]
+}
