@@ -10,6 +10,42 @@
   if (window.MiniPipInitialized) return;
   window.MiniPipInitialized = true;
 
+  /**
+   * ค้นหา <video> ทั้งหมดแบบเจาะลึก ครอบคลุมทั้ง Light DOM และ Shadow DOM
+   * (querySelectorAll ปกติจะมองไม่เห็นวิดีโอที่ซ่อนอยู่ใน Shadow Root ของ Web Component)
+   * @param {Document|ShadowRoot|Element} root
+   * @returns {HTMLVideoElement[]}
+   */
+  function queryAllVideosDeep(root) {
+    const results = [];
+    const seen = new Set();
+
+    const visit = (node) => {
+      if (!node || seen.has(node)) return;
+      seen.add(node);
+
+      let elements;
+      try {
+        elements = node.querySelectorAll('*');
+      } catch (e) {
+        return; // บางโหนดอาจเข้าถึงไม่ได้ (เช่น closed shadow root)
+      }
+
+      elements.forEach((el) => {
+        if (el.tagName === 'VIDEO') {
+          results.push(el);
+        }
+        // เจาะลงไปใน Shadow DOM แบบ open หากมี
+        if (el.shadowRoot) {
+          visit(el.shadowRoot);
+        }
+      });
+    };
+
+    visit(root);
+    return results;
+  }
+
   // คลาสที่ช่วยจัดการเรื่องการลากวาง (Drag)
   class DragHelper {
     constructor(handle, target) {
@@ -300,9 +336,9 @@
       this.isDraggingTimeline = false;
     }
 
-    // ค้นหาวิดีโอในหน้าเว็บปัจจุบัน
+    // ค้นหาวิดีโอในหน้าเว็บปัจจุบัน (รวมถึงที่ซ่อนใน Shadow DOM)
     findTargetVideo() {
-      const videos = Array.from(document.querySelectorAll('video'));
+      const videos = queryAllVideosDeep(document);
       if (videos.length === 0) return null;
       
       // 1. คืนค่าวิดีโอที่กำลังเล่นอยู่ (Active)
@@ -1274,10 +1310,35 @@
     }
     
     else if (message.action === "checkVideoAvailability") {
-      const hasVideo = document.querySelector('video') !== null;
+      const hasVideo = queryAllVideosDeep(document).length > 0;
       const isIntabActive = manager.container !== null;
       const isExternalActive = manager.pipWindow !== null;
       sendResponse({ hasVideo, isIntabActive, isExternalActive });
+    }
+
+    // สำรวจวิดีโอในเฟรมนี้ (ใช้โดย background เพื่อหาเฟรมเป้าหมายในทุก iframe)
+    // แต่ละเฟรมจะตอบกลับเองผ่าน chrome.runtime.sendMessage ไม่ใช้ sendResponse
+    // เพราะ background กระจายข้อความไปหลายเฟรมพร้อมกัน
+    else if (message.action === "probeVideo") {
+      const videos = queryAllVideosDeep(document);
+      let bestArea = 0;
+      videos.forEach((v) => {
+        const rect = v.getBoundingClientRect();
+        const area = rect.width * rect.height;
+        if (area > bestArea) bestArea = area;
+      });
+
+      chrome.runtime.sendMessage({
+        type: "probeResult",
+        reqId: message.reqId,
+        data: {
+          hasVideo: videos.length > 0,
+          bestArea,
+          isIntabActive: manager.container !== null,
+          isExternalActive: manager.pipWindow !== null,
+          isTop: window === window.top
+        }
+      });
     }
   });
 
