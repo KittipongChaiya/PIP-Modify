@@ -1,7 +1,7 @@
 // popup.js
 //
-// Popup สื่อสารกับ background (ตัวประสานงานกลาง) แทนการส่งข้อความตรงไปยัง content script
-// เพราะวิดีโออาจอยู่ในเฟรมหลักหรือใน <iframe> background จะเป็นผู้หาเฟรมเป้าหมายให้
+// Popup สื่อสารกับ background (ตัวประสานงานกลาง)
+// พร้อมระบบตรวจจับสถานะและอัปเดต UI แบบเรียลไทม์
 
 document.addEventListener('DOMContentLoaded', () => {
   const statusDot = document.getElementById('status-dot');
@@ -12,8 +12,11 @@ document.addEventListener('DOMContentLoaded', () => {
   const intabBtnText = toggleIntabBtn.querySelector('.btn-text');
   const externalBtnText = toggleExternalBtn.querySelector('.btn-text');
 
+  let isRequestPending = false;
+
   // ตั้งสถานะ "กำลังทำงาน" และปิดปุ่มชั่วคราว
   function setBusy(text) {
+    isRequestPending = true;
     toggleIntabBtn.disabled = true;
     toggleExternalBtn.disabled = true;
     statusText.textContent = text;
@@ -21,6 +24,7 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // อัปเดต UI ตามสถานะที่ได้จาก background
   function updateUIState(state) {
+    isRequestPending = false;
     const { hasVideo, isIntabActive, isExternalActive, location } = state;
 
     if (!hasVideo) {
@@ -63,7 +67,7 @@ document.addEventListener('DOMContentLoaded', () => {
       toggleIntabBtn.classList.remove('active-state');
       toggleExternalBtn.classList.add('active-state');
     }
-    // 3. พร้อมเปิด (สแตนด์บาย)
+    // 3. สแตนด์บาย พร้อมเปิดใช้งาน
     else {
       toggleIntabBtn.disabled = false;
       toggleExternalBtn.disabled = false;
@@ -76,26 +80,35 @@ document.addEventListener('DOMContentLoaded', () => {
 
   // สอบถามสถานะปัจจุบันจาก background
   function refresh() {
-    chrome.runtime.sendMessage({ cmd: 'check' }, (response) => {
-      if (chrome.runtime.lastError || !response || !response.ok) {
-        statusDot.className = 'status-indicator empty';
-        statusText.textContent = 'ไม่สามารถรัน Extension บนหน้าจอนี้ได้';
-        toggleIntabBtn.disabled = true;
-        toggleExternalBtn.disabled = true;
-        return;
-      }
-      updateUIState(response);
-    });
+    if (isRequestPending) return;
+    
+    try {
+      chrome.runtime.sendMessage({ cmd: 'check' }, (response) => {
+        if (chrome.runtime.lastError || !response || !response.ok) {
+          statusDot.className = 'status-indicator empty';
+          statusText.textContent = 'ไม่พบวิดีโอ หรือหน้าเว็บระบบที่ไม่รองรับ';
+          toggleIntabBtn.disabled = true;
+          toggleExternalBtn.disabled = true;
+          return;
+        }
+        updateUIState(response);
+      });
+    } catch (e) {
+      statusDot.className = 'status-indicator empty';
+      statusText.textContent = 'เกิดข้อผิดพลาดในการเชื่อมต่อ';
+    }
   }
 
   // คลิกเปิด/ปิด โหมดลอยในแท็บ
   toggleIntabBtn.addEventListener('click', () => {
     setBusy('กำลังส่งคำสั่ง...');
     chrome.runtime.sendMessage({ cmd: 'toggleIntab' }, (response) => {
-      if (chrome.runtime.lastError || !response) {
-        statusText.textContent = 'เกิดข้อผิดพลาดในการติดต่อหน้าเว็บ';
+      if (chrome.runtime.lastError || !response || response.status === 'failed') {
+        statusText.textContent = 'ไม่สามารถเปิดโหมดในแท็บบนวิดีโอนี้ได้';
+        setTimeout(refresh, 1000);
+      } else {
+        setTimeout(refresh, 200);
       }
-      refresh();
     });
   });
 
@@ -103,12 +116,15 @@ document.addEventListener('DOMContentLoaded', () => {
   toggleExternalBtn.addEventListener('click', () => {
     setBusy('กำลังส่งคำสั่ง...');
     chrome.runtime.sendMessage({ cmd: 'toggleExternal' }, (response) => {
-      if (chrome.runtime.lastError || !response) {
-        statusText.textContent = 'เกิดข้อผิดพลาดในการติดต่อหน้าเว็บ';
+      if (chrome.runtime.lastError || !response || response.status === 'failed') {
+        statusText.textContent = 'ไม่สามารถเปิดหน้าต่างแยกบนวิดีโอนี้ได้';
+        setTimeout(refresh, 1000);
+      } else {
+        setTimeout(refresh, 200);
       }
-      refresh();
     });
   });
 
+  // เรียกตรวจสอบทันทีเมื่อเปิด popup
   refresh();
 });
